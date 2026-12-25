@@ -4,7 +4,7 @@
   "private": true,
   "description": "self-hosted watch party: stream a video file from your own server and watch it in sync with friends, with chat and reactions",
   "license": "MIT",
-  "author": "waydef",
+  "author": "ogurecs",
   "homepage": "https://github.com/waydef/synced#readme",
   "repository": {
     "type": "git",
