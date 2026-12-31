@@ -1,5 +1,15 @@
 # changelog
 
+## 1.2.1 (2026-12-31)
+
+security:
+
+- ws 8.23.4. the versions before it had four known ways to crash or stall a server with crafted websocket frames
+- at most 8 stream segment requests in flight per person, more get 503 with retry-after. before, one person with a stream key could keep ffmpeg and the upload busy for everyone
+- ci runs npm audit
+
+hls.js is updated to 1.7.5.
+
 ## 1.2.0 (2026-11-15)
 
 - renamed from silent.cinema to synced. the repository moved to github.com/waydef/synced, and github redirects the old address.

@@ -202,6 +202,13 @@ test('the host starts a film from the folder and the viewer gets the stream', { 
   const seg = await get(pub, ready.session.master.replace('master.m3u8', 'v0_0.ts'));
   assert.equal(seg.status, 200);
   assert.ok((await seg.arrayBuffer()).byteLength > 1000);
+  // one person cannot keep ffmpeg and the upload busy with a pile of parallel requests
+  const base = ready.session.master.replace('master.m3u8', '');
+  const burst = await Promise.all(Array.from({ length: 30 }, (_, i) => get(pub, `${base}v0_${i % 6}.ts?n=${i}`).then(async (r) => { await r.arrayBuffer(); return r; })));
+  const refused = burst.filter((r) => r.status === 503 && r.headers.get('retry-after') === '1');
+  assert.ok(refused.length > 0 && refused.length < 30, `${refused.length} of 30 refused`);
+  // the places are free again afterwards
+  assert.equal((await get(pub, `${base}v0_0.ts`)).status, 200);
   // a made up key gets nothing
   assert.equal((await get(pub, '/hls/0123456789abcdef0123456789abcdef/master.m3u8')).status, 404);
 

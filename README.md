@@ -145,7 +145,7 @@ the public listener is meant to face the internet:
 - `/host`, `/api/probe` and the host websocket answer `404` on it. the host listener only accepts loopback host names, so a dns rebinding page cannot reach it either.
 - websockets must come from the same origin.
 - a viewer page solves a small proof of work (about 16 thousand sha256 rounds, tens of milliseconds) before it may take a nick.
-- per address and minute: 240 plain http requests, 40 websocket connections, 20 joins; at most 12 viewers and 24 websockets per address at once. stream segments are not counted.
+- per address and minute: 240 plain http requests, 40 websocket connections, 20 joins; at most 12 viewers and 24 websockets per address at once. stream segments have their own limit: 8 requests in flight per person, more get `503` with `retry-after`.
 - 20 messages a second per connection, 8 kb per frame, a chat burst of 6 messages and then one every 1.2 s.
 - the page has a strict content security policy, `x-robots-tag: noindex` and a `robots.txt` that disallows everything.
 

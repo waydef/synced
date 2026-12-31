@@ -357,6 +357,11 @@ const PER_ADDR_VIEWERS = 12;     // people behind one vpn or carrier nat share a
 const POW_BITS = 14;
 const BUDGET = { http: 240, ws: 40, join: 20 };   // per outside address and minute
 const budgets = new Map();       // `${kind}|${ip}` -> { n, at }
+// segments in flight per stream key: a player asks for one picture and one sound segment at a
+// time and a seek briefly doubles that. counted per person, because a dozen viewers can share
+// one address
+const MAX_SEGMENTS = 8;
+const inFlight = new Map();      // stream key -> open segment requests
 function overBudget(kind, ip) {
   const now = Date.now();
   const key = `${kind}|${ip}`;
@@ -1205,7 +1210,7 @@ function handle(req, res) {
   const url = new URL(req.url, 'https://x');
   const p = url.pathname;
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'method not allowed');
-  // the film itself is not counted: one person fetches a segment every few seconds anyway
+  // the film has its own limit below: one person fetches a segment every few seconds anyway
   if (!p.startsWith('/hls/') && !isLocal(req) && overBudget('http', clientIp(req))) {
     res.writeHead(429, { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '30' });
     return res.end('too many requests');
@@ -1239,6 +1244,12 @@ function handle(req, res) {
     const [, , token, name] = p.split('/');
     const sess = S.session;
     if (!sess || sess.status !== 'ready' || !streamKey(sess, token) || !name) return sendText(res, 404, 'not found');
+    if (name.endsWith('.ts') && !isLocal(req)) {
+      const n = inFlight.get(token) || 0;
+      if (n >= MAX_SEGMENTS) { res.setHeader('retry-after', '1'); return sendText(res, 503, 'busy'); }
+      inFlight.set(token, n + 1);
+      res.on('close', () => { const left = inFlight.get(token) - 1; if (left > 0) inFlight.set(token, left); else inFlight.delete(token); });
+    }
     return serveHls(req, res, sess.stream, name, url.searchParams);
   }
 
