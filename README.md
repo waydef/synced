@@ -39,7 +39,7 @@ synced is built for one thing: a movie night from your own files, where friends 
 - opentogethertube and watchparty (howardchung) play videos from links, youtube or a shared browser. they are good for clips and streams, but they do not serve a library of files from your disk the way synced does.
 - syncplay (the desktop tool) syncs mpv, vlc or mpc players. every viewer installs it and needs their own copy of the file. with synced the file stays on your server and viewers only need a browser.
 
-what synced does not have yet: a media library with posters, accounts, voice chat, and chat history after the session ends.
+what synced does not have yet: a media library with posters, accounts, and voice chat.
 
 ## requirements
 
@@ -96,7 +96,7 @@ use https for anything beyond a lan test: browsers keep the screen awake (wake l
 
 run synced with `BIND=127.0.0.1` and `TRUST_PROXY=1` behind either of them, and set `PUBLIC_HOSTS` and `PUBLIC_URL` to your domain. without `TRUST_PROXY` every viewer arrives from the proxy's address and shares its limits, so the 13th person gets "too many tabs from one address"; the server logs a hint when it sees this. `TRUST_PROXY` takes the last `x-forwarded-for` hop, so with two proxies in a row (a cdn in front of nginx) the first one has to restore the real address.
 
-there is no room password. strangers who find the address can only wait in the lobby until you let them in, unless you switch on "let latecomers in right away": keep that off on a public address. https names end up in public certificate transparency logs, so assume the address will be found.
+on a public address set `ROOM_CODE`. the viewer page then asks for the code before a nick, and the address on the host page carries it (`?code=`), so friends who open that link type only a nick. without a code strangers who find the address can wait in the lobby until you let them in, or walk straight in if you switched on "let latecomers in right away". https names end up in public certificate transparency logs, so assume the address will be found.
 
 without a proxy, give the server a certificate with `TLS_CERT` and `TLS_KEY`. a renewed certificate is picked up on `SIGHUP` (`systemctl reload synced`) without dropping anyone.
 
@@ -113,6 +113,7 @@ everything is set through environment variables; [.env.example](.env.example) li
 | `TLS_CERT`, `TLS_KEY` | empty | certificate chain and key; when both are set the public listener speaks https |
 | `PUBLIC_HOSTS` | empty (any) | comma separated host names the public listener answers to; others get `421` |
 | `PUBLIC_URL` | `https://` + first of `PUBLIC_HOSTS` | the address shown on the host page |
+| `ROOM_CODE` | empty | a code every viewer has to know, checked before a nick is taken |
 | `TRUST_PROXY` | off | `1`: take the client address from the last `x-forwarded-for` hop. only enable it when the proxy is the only way to the public port |
 | `HOST_PORT` | `8088` | host listener |
 | `HOST_BIND` | `127.0.0.1` | address of the host listener |
@@ -120,8 +121,9 @@ everything is set through environment variables; [.env.example](.env.example) li
 | `PICKER` | `auto` | `library`: the film folder; `dialog`: the desktop file dialog; `auto`: the folder when it exists, the dialog when a display and `zenity` are there |
 | `MEDIA_DIR` | `~/Videos` | the film folder, scanned recursively (6 levels, hidden entries skipped) |
 | `ZENITY` | `zenity` | file dialog command |
-| `STATE_DIR` | `~/.local/state/synced` | the saved room and the avatars |
+| `STATE_DIR` | `~/.local/state/synced` | the saved room, the avatars and past chats |
 | `CACHE_DIR` | `~/.cache/synced` | stream segments of the running session, wiped at start and at the end of a session |
+| `CHAT_HISTORY` | `10` | how many past chats to keep in `STATE_DIR/history`, readable only on the host page. `0` keeps none and deletes the saved ones |
 | `MAX_VIEWERS` | `40` | people in one room |
 | `HOST_NAME` | `host` | the host's nick until they change it on the host page |
 
@@ -144,6 +146,7 @@ the public listener is meant to face the internet:
 
 - `/host`, `/api/probe` and the host websocket answer `404` on it. the host listener only accepts loopback host names, so a dns rebinding page cannot reach it either.
 - websockets must come from the same origin.
+- with `ROOM_CODE` set nobody takes a nick without the code. wrong codes count against the 20 joins a minute.
 - a viewer page solves a small proof of work (about 16 thousand sha256 rounds, tens of milliseconds) before it may take a nick.
 - per address and minute: 240 plain http requests, 40 websocket connections, 20 joins; at most 12 viewers and 24 websockets per address at once. stream segments have their own limit: 8 requests in flight per person, more get `503` with `retry-after`.
 - 20 messages a second per connection, 8 kb per frame, a chat burst of 6 messages and then one every 1.2 s.
@@ -165,7 +168,6 @@ the tests start a real server on free ports with a temporary film folder. the co
 
 - hdr sources are not tone mapped.
 - image subtitles (pgs, dvd, dvb) are skipped; only text tracks are offered.
-- the chat history ends with the session.
 - safari and ios use native hls. audio switching goes through `video.audioTracks` there and the quality list is hidden. this path was not verified on real apple devices.
 - the transcoded top level for hevc, av1 and 10-bit sources has not been tested with a real file of each kind.
 

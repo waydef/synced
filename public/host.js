@@ -33,7 +33,7 @@ const sock = openSocket('host', {
       onSession(m.session);
       if (m.state) { sync.apply(m.state); sync.flush(); }
       if (m.picker) { picker = m.picker; pickHint(); }
-      nobodyText(m.publicUrl);
+      nobodyText(m.publicUrl, m.roomCode);
       if (m.hostName) { savedName = m.hostName; if (document.activeElement !== $('hostname')) $('hostname').value = m.hostName; fitName(); }
       AVA.fill($('myavaimg'), savedName);
       if (m.lastPick && !selFile) showFile(m.lastPick);
@@ -52,6 +52,8 @@ const sock = openSocket('host', {
     else if (m.t === 'state') { if (loadedMedia) sync.apply(m); }
     else if (m.t === 'dialog') onDialog(m);
     else if (m.t === 'library') onLibrary(m);
+    else if (m.t === 'history') renderPast(m.list);
+    else if (m.t === 'oldchat') fillPast(m);
     else if (m.t === 'hostname') onHostName(m);
     else if (m.t === 'typing') chat.typing(m);
     else if (m.t === 'reacts') chat.reacts(m);
@@ -193,9 +195,9 @@ function renderUsers() {
 }
 
 // the line under "nobody yet" names the public address when the server knows it
-function nobodyText(url) {
+function nobodyText(url, code) {
   const p = $('nousers');
-  if (!url) { p.textContent = tr('host.nobodyNoAddr'); return; }
+  if (!url) { p.textContent = tr('host.nobodyNoAddr') + (code ? ' ' + tr('host.code', { code }) : ''); return; }
   const [before, after] = tr('host.nobody', { addr: '\u0000' }).split('\u0000');
   const b = document.createElement('b');
   b.textContent = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -337,6 +339,45 @@ $('start').onclick = () => {
   steps();
   sock.send({ t: 'pick', path: selFile, viewers: chosen() });
 };
+
+// ---------- past chats ----------
+// read-only and only here: viewers never get them. a chat is fetched when its line is opened
+
+function renderPast(list) {
+  const open = new Set([...$('pastlist').querySelectorAll('details[open]')].map((d) => d.dataset.id));
+  $('past').classList.toggle('hidden', !list.length);
+  $('pastlist').replaceChildren(...list.map((c) => {
+    const d = document.createElement('details');
+    d.dataset.id = c.id;
+    const head = document.createElement('summary');
+    const name = document.createElement('span');
+    name.className = 'fname';
+    name.textContent = c.title;
+    const meta = document.createElement('span');
+    meta.className = 'fmeta';
+    const at = new Date(c.id).toLocaleString(LANG === 'en' ? undefined : LANG, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+    meta.textContent = `${at}, ${tr('past.count', { n: c.n })}`;
+    head.append(name, meta);
+    const log = document.createElement('div');
+    log.className = 'pastlog';
+    log.tabIndex = 0;
+    d.append(head, log);
+    d.ontoggle = () => { if (d.open && !log.childElementCount) sock.send({ t: 'oldchat', id: c.id }); };
+    d.open = open.has(String(c.id));
+    return d;
+  }));
+}
+function fillPast(m) {
+  const log = $('pastlist').querySelector(`details[data-id="${m.id}"] .pastlog`);
+  if (!log) return;
+  log.replaceChildren(...m.chat.map((x) => {
+    const p = document.createElement('p');
+    const who = document.createElement('b');
+    who.textContent = x.from;
+    p.append(who, ' ' + x.text);
+    return p;
+  }));
+}
 
 // ---------- session ----------
 

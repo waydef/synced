@@ -167,6 +167,7 @@ button.link:hover { color: var(--ink); }
 .lobby .main { margin-top: 2px; }
 .nick { display: flex; align-items: center; gap: 12px; border-bottom: 1.5px solid var(--line-hi); transition: border-color .25s; }
 .nick:focus-within { border-color: var(--amber); }
+.nick.code { margin-bottom: 14px; }
 .nick input { flex: 1; min-width: 0; background: none; border: 0; padding: 12px 0; font-size: 22px; font-weight: 550; }
 .nick input::placeholder { color: var(--faint); opacity: 1; }
 .nick button {
@@ -273,6 +274,15 @@ p.empty b { color: var(--ink); font-weight: 600; }
 .lib button.link { justify-self: start; margin-left: 14px; }
 .actions { display: grid; gap: 12px; justify-items: stretch; margin-top: 8px; }
 .actions .main { width: 100%; }
+.past { margin-top: 34px; }
+.past details + details { border-top: 1px solid var(--line); }
+.past summary { display: grid; gap: 2px; padding: 12px 0; cursor: pointer; list-style: none; }
+.past summary::-webkit-details-marker { display: none; }
+.past summary .fname { font-size: 15px; transition: color .2s; }
+.past summary:hover .fname, .past details[open] .fname { color: var(--amber); }
+.pastlog { max-height: min(46vh, 420px); overflow-y: auto; overscroll-behavior: contain; padding: 2px 0 14px; display: grid; gap: 6px; }
+.pastlog p { line-height: 1.4; overflow-wrap: anywhere; }
+.pastlog b { font-weight: 600; color: var(--dim); }
 
 /* ---------- watch: picture and chat ---------- */
 /* clip, not hidden: the ambient light reaches past the edges, and on phones anything that sticks out

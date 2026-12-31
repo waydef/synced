@@ -1,5 +1,10 @@
 # changelog
 
+## 1.3.0 (unreleased)
+
+- `ROOM_CODE`: viewers need a code before they take a nick, the link on the host page carries it (#3)
+- past chats: when a film ends its chat is saved, the host page shows the last 10. `CHAT_HISTORY` changes the number, `0` turns it off (#4)
+
 ## 1.2.1 (2026-12-31)
 
 security:

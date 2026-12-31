@@ -46,7 +46,7 @@ before(async () => {
     env: {
       ...process.env, PORT: String(pub), BIND: '127.0.0.1', HOST_PORT: String(host), PICKER: 'library',
       MEDIA_DIR: media, STATE_DIR: path.join(tmp, 'state'), CACHE_DIR: path.join(tmp, 'cache'),
-      PUBLIC_HOSTS: '', TLS_CERT: '', TLS_KEY: '', TRUST_PROXY: '',
+      ROOM_CODE: 'popcorn', CHAT_HISTORY: '', PUBLIC_URL: 'https://films.example/', PUBLIC_HOSTS: '', TLS_CERT: '', TLS_KEY: '', TRUST_PROXY: '',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -115,7 +115,7 @@ async function joinViewer(name) {
   const ws = connect(pub, 'viewer');
   await ws.opened;
   const pow = await ws.next((m) => m.t === 'pow');
-  ws.json({ t: 'join', name, pow: solve(pow.c, pow.bits) });
+  ws.json({ t: 'join', name, pow: solve(pow.c, pow.bits), code: 'popcorn' });
   const joined = await ws.next((m) => m.t === 'joined');
   return { ws, joined };
 }
@@ -167,11 +167,24 @@ test('a nick needs the proof of work', async () => {
   ok.close();
 });
 
+test('a nick needs the room code', async () => {
+  const ws = connect(pub, 'viewer');
+  await ws.opened;
+  const pow = await ws.next((m) => m.t === 'pow');
+  assert.equal(pow.code, true);
+  for (const code of [undefined, 'popcor', { length: 7 }]) {
+    ws.json({ t: 'join', name: 'eve', pow: solve(pow.c, pow.bits), code });
+    assert.equal((await ws.next((m) => m.t === 'joinerr')).code, 'room_code');
+  }
+  await assert.rejects(ws.next((m) => m.t === 'avatars', 300));
+  ws.close();
+});
+
 test('nobody can take the host\'s nick', async () => {
   const ws = connect(pub, 'viewer');
   await ws.opened;
   const pow = await ws.next((m) => m.t === 'pow');
-  ws.json({ t: 'join', name: 'Host', pow: solve(pow.c, pow.bits) });
+  ws.json({ t: 'join', name: 'Host', pow: solve(pow.c, pow.bits), code: 'popcorn' });
   assert.equal((await ws.next((m) => m.t === 'joinerr')).code, 'host_nick');
   ws.close();
 });
@@ -182,6 +195,8 @@ test('the host starts a film from the folder and the viewer gets the stream', { 
   await hostWs.opened;
   const hello = await hostWs.next((m) => m.t === 'hello');
   assert.equal(hello.picker.library, true);
+  assert.equal(hello.publicUrl, 'https://films.example/?code=popcorn');
+  assert.deepEqual((await hostWs.next((m) => m.t === 'history')).list, []);
 
   // a forged path is refused: only what the server listed may start
   hostWs.json({ t: 'pick', path: '/etc/passwd', viewers: [joined.id] });
@@ -217,9 +232,21 @@ test('the host starts a film from the folder and the viewer gets the stream', { 
   const st = await hostWs.next((m) => m.t === 'state' && m.playing);
   assert.equal(st.by.name, 'mira');
 
+  viewer.json({ t: 'chat', text: 'see you tomorrow' });
+  await hostWs.next((m) => m.t === 'chat');
   hostWs.json({ t: 'stop' });
   const end = await viewer.next((m) => m.t === 'session' && m.session === null);
   assert.equal(end.reason, 'host_ended');
+
+  // the chat outlives the film, for the host only
+  const [past] = (await hostWs.next((m) => m.t === 'history')).list;
+  assert.deepEqual([past.title, past.n], ['clip.mkv', 1]);
+  hostWs.json({ t: 'oldchat', id: '../state' });
+  viewer.json({ t: 'oldchat', id: past.id });
+  hostWs.json({ t: 'oldchat', id: past.id });
+  const old = await hostWs.next((m) => m.t === 'oldchat');
+  assert.deepEqual([old.id, old.chat[0].from, old.chat[0].text], [past.id, 'mira', 'see you tomorrow']);
+  await assert.rejects(viewer.next((m) => m.t === 'oldchat' || m.t === 'history', 300));
   viewer.close();
   hostWs.close();
 });

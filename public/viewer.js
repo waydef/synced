@@ -18,6 +18,20 @@ let incoming = false;
 let pow = null;
 let powDone = null;
 
+// the room code, when the server asks for one: from the link (?code=), else typed once and remembered
+let needCode = false;
+let roomCode = PREF.get('code', '');
+{
+  const url = new URL(location.href);
+  if (url.searchParams.has('code')) {
+    roomCode = url.searchParams.get('code').trim();
+    PREF.set('code', roomCode);
+    url.searchParams.delete('code');
+    history.replaceState(null, '', url);
+  }
+}
+function askCode(on) { $('codebox').classList.toggle('hidden', !on); }
+
 const identity = {
   get() {
     try {
@@ -43,6 +57,8 @@ const sock = openSocket('viewer', {
   message(m) {
     if (m.t === 'pow') {
       const done = powDone;
+      needCode = !!m.code;
+      askCode(needCode && !roomCode);
       solvePow(m.c, m.bits).then((n) => done && done(n));
     } else if (m.t === 'avaerr') {
       AVA.drop(myName);
@@ -52,9 +68,11 @@ const sock = openSocket('viewer', {
     } else if (m.t === 'joinerr') {
       identity.clear();
       $('joinform').classList.remove('going');
-      $('joinerr').textContent = errText(m.code);
+      const codeless = m.code === 'room_code' && !roomCode;   // a returning page that never had the code
+      $('joinerr').textContent = codeless ? '' : errText(m.code);
+      if (m.code === 'room_code') { roomCode = ''; PREF.del('code'); $('code').value = ''; askCode(true); }
       show('join');
-      $('nick').focus();
+      $(m.code === 'room_code' ? 'code' : 'nick').focus();
     } else if (m.t === 'joined') {
       myName = m.name;
       myId = m.id;
@@ -63,6 +81,7 @@ const sock = openSocket('viewer', {
       if (m.hostName) hostName = m.hostName;
       identity.set({ id: m.id, name: m.name });
       PREF.set('nick', m.name);
+      if (needCode) { PREF.set('code', roomCode); askCode(false); }
       $('hello').textContent = tr('hello', { name: m.name });
       AVA.fill($('myavaimg'), m.name);
       carryAvatar(m.name, (x) => sock.send(x));
@@ -143,7 +162,7 @@ window.bootFallback = () => show(identity.get() ? 'wait' : 'join');
 async function join(name) {
   const id = identity.get();
   const nonce = await pow;
-  sock.send({ t: 'join', name, id: id && id.name === name ? id.id : undefined, pow: nonce });
+  sock.send({ t: 'join', name, id: id && id.name === name ? id.id : undefined, pow: nonce, code: roomCode || undefined });
 }
 
 // ---------- own picture ----------
@@ -173,6 +192,10 @@ $('nick').value = PREF.get('nick', '');
 $('joinform').onsubmit = (e) => {
   e.preventDefault();
   const name = $('nick').value.trim();
+  if (!$('codebox').classList.contains('hidden')) {
+    roomCode = $('code').value.trim();
+    if (!roomCode) { $('code').focus(); return; }
+  }
   if (!name) { $('nick').focus(); return; }
   $('joinerr').textContent = '';
   myName = name;
@@ -180,7 +203,7 @@ $('joinform').onsubmit = (e) => {
   $('joinform').classList.remove('going');
   void $('joinform').offsetWidth;
   $('joinform').classList.add('going');
-  if (isTouch()) $('nick').blur();
+  if (isTouch()) document.activeElement.blur();
   join(name);
 };
 // leaving happens on the page at once. the server is told now, and if the line was down (a

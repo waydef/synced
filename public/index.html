@@ -19,6 +19,9 @@
     <div class="lobby-body">
       <h1 data-t="join.title">movie night</h1>
       <p class="lead" data-t="join.lead"></p>
+      <div class="nick code hidden" id="codebox">
+        <input id="code" form="joinform" maxlength="64" placeholder="room code" autocomplete="off" autocapitalize="off" enterkeyhint="next" spellcheck="false" aria-label="room code" data-t-ph="join.code" data-t-aria="join.code">
+      </div>
       <form id="joinform" class="nick">
         <input id="nick" maxlength="24" placeholder="your nick" autocomplete="nickname" autocapitalize="off" enterkeyhint="go" spellcheck="false" aria-label="nick" data-t-ph="join.nick" data-t-aria="join.nickAria">
         <button aria-label="join" data-t-aria="join.go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>

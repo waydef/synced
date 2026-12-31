@@ -14,6 +14,8 @@ services:
     environment:
       # the address the host page tells people to open
       # PUBLIC_URL: https://watch.example.com
+      # a code every viewer has to know
+      # ROOM_CODE: ""
       # set when a reverse proxy on this machine is the only way to port 8080
       # TRUST_PROXY: "1"
       # extra names for the host page, when port 8088 is published on a lan address

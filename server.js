@@ -34,6 +34,9 @@ const PUBLIC_HOSTS = new Set(words(env.PUBLIC_HOSTS));
 const HOST_NAMES = new Set(['localhost', '127.0.0.1', '[::1]', ...words(env.HOST_HOSTS)]);
 // shown to the host as the address to send people to
 const PUBLIC_URL = env.PUBLIC_URL || (PUBLIC_HOSTS.size ? `https://${[...PUBLIC_HOSTS][0]}` : '');
+// asked before a nick is taken; the address the host sends around carries it
+const ROOM_CODE = (env.ROOM_CODE || '').trim();
+const INVITE_URL = PUBLIC_URL && ROOM_CODE ? `${PUBLIC_URL.replace(/\/$/, '')}/?code=${encodeURIComponent(ROOM_CODE)}` : PUBLIC_URL;
 // behind a reverse proxy every viewer arrives from the proxy; the real address is the last hop
 // of x-forwarded-for. only trust it when the public port is reachable through the proxy alone
 const TRUST_PROXY = env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true';
@@ -374,6 +377,8 @@ function powOk(challenge, nonce) {
   const h = crypto.createHash('sha256').update(`${challenge}:${nonce}`).digest();
   return (h.readUInt32BE(0) >>> (32 - POW_BITS)) === 0;
 }
+const sha = (v) => crypto.createHash('sha256').update(String(v || '')).digest();
+const codeOk = (code) => !ROOM_CODE || crypto.timingSafeEqual(sha(code), sha(ROOM_CODE));
 // chat: a burst of 6 messages, then one every 1.2 s per person
 const chatBudget = new Map();    // uid -> { tokens, at }
 function chatAllowed(uid) {
@@ -681,6 +686,31 @@ function saveNow() {
   } catch (e) { log('state save failed', e.message); }
 }
 
+// ---------- past chats: when a film ends its chat goes to a file, only the host page can read it ----------
+
+const HISTORY_DIR = path.join(STATE_DIR, 'history');
+const CHAT_HISTORY = env.CHAT_HISTORY ? Math.max(0, Math.floor(Number(env.CHAT_HISTORY)) || 0) : 10;
+if (!CHAT_HISTORY) fs.rmSync(HISTORY_DIR, { recursive: true, force: true });
+const readChat = (id) => JSON.parse(fs.readFileSync(path.join(HISTORY_DIR, `${id}.json`), 'utf8'));
+
+function saveChat(s) {
+  if (!CHAT_HISTORY || !s.chat.length) return;
+  try {
+    fs.mkdirSync(HISTORY_DIR, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(HISTORY_DIR, `${Date.now()}.json`), JSON.stringify({ title: s.title, chat: s.chat }), { mode: 0o600 });
+  } catch (e) { log('chat save failed', e.message); }
+}
+
+// newest first; what is over the limit is deleted here. the id is the time the film ended
+function pastChats() {
+  let ids = [];
+  try { ids = fs.readdirSync(HISTORY_DIR).filter((f) => /^\d+\.json$/.test(f)).map((f) => Number(f.slice(0, -5))).sort((a, b) => b - a); } catch { /* none yet */ }
+  for (const id of ids.splice(CHAT_HISTORY)) fs.rmSync(path.join(HISTORY_DIR, `${id}.json`), { force: true });
+  return ids.flatMap((id) => {
+    try { const c = readChat(id); return [{ id, title: c.title, n: c.chat.length }]; } catch { return []; }
+  });
+}
+
 // a restart (update, reboot) keeps the exact position, not the one of the last periodic save
 // ffmpeg runs paused with SIGSTOP would outlive the server, so the stream goes down first
 for (const sig of ['SIGTERM', 'SIGINT']) {
@@ -802,6 +832,8 @@ function endSession(reason) {
   if (s.stream) s.stream.destroy();
   S.session = null;
   log('session ended:', s.title, reason ? `(${reason})` : '');
+  saveChat(s);
+  wsSend(S.host, { t: 'history', list: pastChats() });
   wsSend(S.host, { t: 'session', session: null, reason });
   for (const id of s.members.keys()) {
     const v = S.viewers.get(id);
@@ -968,8 +1000,9 @@ function onHost(ws, req) {
     t: 'hello', users: usersList(), session: sessionView(HOST),
     state: S.session && S.session.status === 'ready' ? stateMsg(S.session) : null,
     chat: S.session ? S.session.chat : [], lastPick: S.lastPick, hostName: S.hostName,
-    open: S.open, control: S.control, max: MAX_VIEWERS, picker: pickerInfo(), publicUrl: PUBLIC_URL,
+    open: S.open, control: S.control, max: MAX_VIEWERS, picker: pickerInfo(), publicUrl: INVITE_URL, roomCode: ROOM_CODE,
   });
+  wsSend(ws, { t: 'history', list: pastChats() });
   wsSend(ws, { t: 'avatars', map: avatarMap() });
   if (S.session) wsSend(ws, rosterMsg(S.session));
   refresh();
@@ -992,6 +1025,10 @@ function onHost(ws, req) {
         break;
       case 'pick': startSession(ws, m).catch(() => {}); break;
       case 'stop': endSession('host_ended'); break;
+      case 'oldchat':
+        if (!Number.isSafeInteger(m.id)) break;
+        try { wsSend(ws, { t: 'oldchat', id: m.id, chat: readChat(m.id).chat }); } catch { /* deleted meanwhile */ }
+        break;
       case 'diag': diag('host', m.text); break;
       case 'buf': setBuf(HOST, !!m.v); break;
       case 'sync': if (S.session && S.session.status === 'ready') wsSend(ws, stateMsg(S.session)); break;
@@ -1071,7 +1108,7 @@ function onViewer(ws, req) {
   const challenge = rid(8);
   let solved = local;
   wsSend(ws, { t: 'ver', build: build() });
-  wsSend(ws, { t: 'pow', c: challenge, bits: POW_BITS });
+  wsSend(ws, { t: 'pow', c: challenge, bits: POW_BITS, code: !!ROOM_CODE && !local });
   wsSend(ws, { t: 'host', online: hostOnline(), name: S.hostName, busy: !!S.session });
   ws.on('message', (data) => {
     let m;
@@ -1086,6 +1123,7 @@ function onViewer(ws, req) {
         solved = true;
       }
       if (!local && overBudget('join', clientIp(req))) return wsSend(ws, { t: 'joinerr', code: 'too_many_tries' });
+      if (!local && !codeOk(m.code)) return wsSend(ws, { t: 'joinerr', code: 'room_code' });
       const name = cleanName(m.name);
       if (!name) return wsSend(ws, { t: 'joinerr', code: 'no_nick' });
       if (RESERVED.has(name.toLowerCase()) || name.toLowerCase() === S.hostName.toLowerCase()) return wsSend(ws, { t: 'joinerr', code: 'host_nick' });
